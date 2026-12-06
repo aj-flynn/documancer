@@ -37,20 +37,27 @@ Every part is a card. The card heading carries an icon and a label that the rend
 | Work that will be created | Ticket stub | If you approve |
 | Your decision | Ticked box | Last step |
 
-A view card is laid out the same way every time: the label and title, **You are deciding** with the view's `ask`, **What changes** as a numbered list, the screens, table or diagram, **Stays the same** and **Behind this** folded away, and the answer buttons. Behind this holds how "now" was obtained, the source files, and the technical detail of a `data` or `contract` view.
+A view card is laid out the same way every time: the label and title, **You are deciding** with the view's `ask`, **What changes** as a numbered list, the screens, table or diagram, **Stays the same** and **Behind this** folded away, and the answer buttons. Behind this holds how "now" was obtained, the source files, and the technical detail of a `data` or `contract` view. When it would hold only how "now" was obtained, that is shown as one plain line instead of a fold.
 
-Each view offers five answers: Yes, build this; Change it; Ask first; Drop it; Later. They are stored as `ok`, `change`, `question`, `drop` and `later`. None is preselected and every answer except Yes needs a note. Each question offers its options plus "None of these", which needs a note. Approve is available only when every view is answered Yes and every question has a choice. With anything else recorded and its notes present, the same button is Send back. Reject ticket needs an overall note.
+The page names questions and views by their titles and options by their labels. IDs are not shown to the reader; they appear in the response and in the copied summary.
+
+Each view offers five answers: Yes, build this (in a review, Yes, make this an issue); Change it; Ask first; Drop it; Later. They are stored as `ok`, `change`, `question`, `drop` and `later`. None is preselected and every answer except Yes needs a note. Each question offers its options plus "None of these", which needs a note. Approve is available only when every view is answered Yes and every question has a choice. With anything else recorded and its notes present, the same button is Send back. Reject ticket needs an overall note.
 
 ## Rules for content
 
 - **Lead with the problem in user terms.** `problem.symptom` is the first thing read. The renderer rejects a symptom containing a file path or a code identifier (`camelCase`, `snake_case`, `name()`). Text the product prints may be quoted in backticks, which the renderer shows as code: ``A new Section prints as `Sec. 1. Scope`.``
+- **Say what is being decided, not how the page works.** The lead and `overview` name the decision: "Decide whether a new Section prints its heading", not "Answer each view below, then approve or send back".
+- **Explain every reference the reader has not met.** An issue number, a decision record (ADR), a slice or phase name or a package name gets a few plain words where it first appears, or is left out: "#319, the fix that renumbered sections", not "#319".
 - **Ask one plain question per view.** `ask` is the largest text on the card and the reader should be able to answer it without reading further: "Should a paused person stop getting comment email?", not "Review the delivery rule changes". Write it so that Yes means build what is shown.
 - **Say what changes in the reader's words.** Each entry in `changes` is one thing that will be different, with no code names. Where there is a before and after, give both as `now` and `proposed`. Put what the reader might worry about and is not changing in `unchanged`.
-- **Report what the request gets wrong.** If the ticket names a place that does not behave as it says, or misses a second caller, say so in `findings`. Mark each `checked` (you verified it in the code) or `inferred`.
+- **Report what the request gets wrong.** If the ticket names a place that does not behave as it says, or misses a second caller, say so in `findings`. Mark each `checked` (you verified it) or `inferred`, and name what you checked in `against` when it was not the code.
 - **Never answer for the reader.** Responses and choices are not accepted in the source. `recommended` sets the option a prototype shows first; it is never the reader's choice.
+- **Say what differs between options that look the same.** When two options produce the same visible result, say plainly what separates them, such as cost, risk or what happens later, so the reader is not comparing identical pictures: "Both print the same line; 2b also renumbers bills already published".
 - **Show screens that look affected and are not.** Add the view with `"informational": true` and only `now`. It gets no response controls and never blocks Approve.
+- **Show how text looks; do not describe it.** When the decision is about typography, emphasis, struck or bold text, or the layout of a printed line, put a prototype or an image of the rendered text in the question's `blocks` or in a screen view. A table of plain strings cannot show it, because content strings carry no formatting.
 - **Record what you actually know.** `basis` says how "now" was obtained. Do not mark a view `screenshot` when you read the code and drew it.
 - **Keep every ID stable across revisions.** A host keeps the reader's earlier Yes on a view whose content did not change, and approved example rows become acceptance criteria.
+- **Do not invent a view to hold an answer.** A review that only asks the reader to choose between options uses questions and no views.
 
 ## Top-level fields
 
@@ -74,7 +81,7 @@ Each view offers five answers: Yes, build this; Change it; Ask first; Drop it; L
 }
 ```
 
-Required: `ticket`, `overview`, `problem`, `impact`, `views` (at least one), `leaveAsIs`. Optional: `findings`, `questions`, `work`. In a review, `impact` is optional and `work` is not accepted. Not accepted in this mode: `sections`, `setup`, `tests`, `evidence`, `related`. A preview cannot be part of a set.
+Required: `ticket`, `overview`, `problem`, `impact`, `views` (at least one), `leaveAsIs`. Optional: `findings`, `questions`, `work`. In a review, `impact` is optional, `work` is not accepted, and `views` may be empty when there is at least one question. Not accepted in this mode: `sections`, `setup`, `tests`, `evidence`, `related`. A preview cannot be part of a set.
 
 ### `ticket`
 
@@ -107,7 +114,7 @@ All four are required. `symptom`, `impact` and `source` are strings written for 
 
 ### `findings`
 
-Array of `{ "title", "text", "basis" }`; `basis` is `checked` or `inferred`.
+Array of `{ "title", "text", "basis", "against" }`; `basis` is `checked` or `inferred`. `against` is an optional string, allowed only with `checked`, naming what you checked: `"against": "the published bills"` is shown as "Checked against the published bills". Without it the label reads "Checked against the code".
 
 ### `impact`
 
@@ -208,10 +215,11 @@ These exist for the host that reads the JSON. Fill them in accurately; an unknow
 | `ticket.surfaces` | The host's per-surface limit on unaccepted work. |
 | `ticket.kind`, `ticket.repository` (shown only in the footer and summary) | Routing, and building the response. |
 | `views[].areas`, `work[].touches` | Stopping work that reaches a guarded area the preview never showed. |
+| `questions[].id`, `views[].id` | Links within the page, the response and the summary. The page shows titles instead. |
 | `views[].kind` | Checked against the views an application requires. Picks the card's icon and label. |
 | `views[].changes[].id`, `.when` | Jump links and option switching. |
 | `questions[].options[].id`, examples `rows[].id` | Recording a choice; turning approved examples into criteria. |
-| `identity.source` | Included in the summary. |
+| `identity.source` | The branch and commit the preview was written from, for the host. |
 
 Two things are deliberately **not** in the JSON: a content hash per view, which the renderer computes (`viewHashes`), and the reader's responses, which the host supplies when it renders.
 
@@ -241,7 +249,7 @@ node scripts/render.mjs preview.json preview.html
 
 `--check` validates the JSON and every file it refers to without writing anything, and exits non-zero with the path of the field at fault. Fix the source and check again until it passes.
 
-Then open the HTML and verify, in both themes and at phone width: the problem reads without code names; every prototype shows each option and each jump link lands on its change; Expand fills the window and Escape returns; each view's question can be answered without reading further; an answer other than Yes asks for its note; the decision block lists what is unanswered. Check the print layout: now and proposed print side by side, a prototype prints as the screen it opens on, and responses print as text.
+Then open the HTML and verify, in both themes and at phone width: the problem reads without code names; every prototype shows each option and each jump link lands on its change; Expand fills the window and Escape returns; each view's question can be answered without reading further; an answer other than Yes asks for its note; a wide table scrolls sideways rather than squeezing its cells; the decision block lists what is unanswered. Check the print layout: now and proposed print side by side, a prototype prints as the screen it opens on, and responses print as text.
 
 Responses live in the tab only and are lost on reload. Tell the reader to choose an action and keep the summary before closing.
 
@@ -255,10 +263,11 @@ What changes from a ticket preview:
 - `problem` describes the review as a whole: `symptom` says in one sentence what testers ran into, `evidence` says what was run, `impact` says what the findings cost users together, and `source` names the run.
 - `impact` is optional. Leave it out unless the five answers mean something for the set as a whole.
 - `work` is not accepted. The host files an issue for each view answered Yes.
-- One view per finding. Give each its own `cost`, and write `ask` so that Yes means "make this an issue and build what is shown". Put what the tester did or said in `notes`.
+- One view per finding. Give each its own `cost`, and write `ask` so that Yes means "make this an issue and build what is shown"; the Yes answer reads Yes, make this an issue. Put what the tester did or said in `notes`.
+- A review that only asks the reader to choose between options has its questions and `"views": []`. It needs at least one question. The decision block then has no Yes to all remaining views, and the summary has no Views part.
 - A finding that only needs different wording is a `screen` view with `now` and no `proposed`, whose `changes` give the words now and proposed. Use a prototype or a proposed image only when the screen itself changes.
 - A place where a tester paused but nothing should change is an informational view, so the observation is on record without needing an answer.
-- The decision block has one button, **Finish review**, and no Reject ticket. It is available once at least one view is answered and every answer that needs a note has one; views left unanswered stay unanswered. The overall note is optional. The response's `decision` is `reviewed`.
+- The decision block has one button, **Finish review**, and no Reject ticket. It is available once at least one view or question is answered and every answer that needs a note has one; views left unanswered stay unanswered. The overall note is optional. The response's `decision` is `reviewed`.
 
 Everything else, including questions, view kinds, files and the response format, is the same as for a ticket preview.
 
@@ -270,7 +279,7 @@ Everything else, including questions, view kinds, files and the response format,
 - `renderDocument(doc, { baseDirectory, preview: { responses, submitUrl } })`. `responses` is `{ "views": { id: { "response", "note", "options", "bulk" } }, "questions": { id: { "choice", "note" } } }` from an earlier version; they are pre-filled and marked as carried over. Entries for views or questions that no longer exist are ignored. `submitUrl` is an absolute http(s) address.
 - `viewHashes(doc, { baseDirectory })`: one SHA-256 per view ID, from the view's fields and the bytes of its files. `discussion` is excluded, so answering a question does not change the hash.
 
-With `submitUrl`, choosing Approve, Send back, Reject ticket or Finish review sends one `POST` with `Content-Type: application/json`; a page opened from a file needs the host to answer the CORS preflight. Without it, or when sending fails, the same click writes a text summary ending in the same JSON and copies it. The response:
+With `submitUrl`, choosing Approve, Send back, Reject ticket or Finish review sends one `POST` with `Content-Type: application/json`; a page opened from a file needs the host to answer the CORS preflight. Without it, or when sending fails, the same click writes a text summary and copies it. The summary starts with one line identifying the preview, then the answers, Questions first and then Views, each by ID and title. The overall note follows if there is one, then the decision (not in a review) and a Generated line, and it ends with "Response data" and the same JSON. The response:
 
 ```json
 {

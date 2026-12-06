@@ -46,7 +46,8 @@ test('a malformed preview is rejected with the path of the field at fault',async
     [d=>d.views[2].tables[0].columns[1].change='new',/^Error: views\[2\]\.tables\[0\]\.columns\[1\]\.change:/],[d=>delete d.views[2].existingRows,/^Error: views\[2\]\.existingRows:/],
     [d=>d.views[3].cells[0].actor='Guest',/^Error: views\[3\]\.cells\[0\]\.actor:/],[d=>d.views[4].diagram.nodes[1].change='new',/^Error: views\[4\]\.diagram\.nodes\[1\]\.change:/],
     [d=>d.views[5].proposed.type='paragraph',/^Error: views\[5\]\.proposed\.type:/],[d=>d.views[7].proposed={image:'preview/notifications-now.png',alt:'x'},/^Error: views\[7\]\.proposed: an informational view/],
-    [d=>d.work[0].size='huge',/^Error: work\[0\]\.size:/],[d=>delete d.leaveAsIs,/^Error: leaveAsIs:/],[d=>d.sections=[],/^Error: sections: not supported in preview mode/],[d=>d.views=[],/^Error: views:/],
+    [d=>d.work[0].size='huge',/^Error: work\[0\]\.size:/],[d=>delete d.leaveAsIs,/^Error: leaveAsIs:/],[d=>d.sections=[],/^Error: sections: not supported in preview mode/],[d=>d.views=[],/^Error: views: expected at least one view/],[d=>delete d.views,/^Error: views: expected an array/],
+    [d=>d.findings[1].against='the code',/^Error: findings\[1\]\.against: only used with basis checked/],[d=>d.findings[0].against='',/^Error: findings\[0\]\.against:/],
   ];
   for(const [change,expected] of cases){const d=await preview();change(d);assert.throws(()=>validate(d),expected,String(change));}
   const guide=await example('technical');guide.views=[];assert.throws(()=>validate(guide),/^Error: views: only supported in preview mode/);
@@ -71,6 +72,61 @@ test('a review is answered view by view: no impact or work, no ticket to reject,
   for(const [change,expected] of cases){const d=await example('review');change(d);assert.throws(()=>validate(d),expected,String(change));}
   const withImpact=await preview();withImpact.ticket.kind='review';delete withImpact.work;assert.ok(validate(withImpact),'a review may still give an impact');
   const cost=await preview();cost.views[0].cost='People miss comments.';assert.ok(validate(cost),'any preview may give a view its cost');
+  // In a review Yes files an issue; a ticket preview keeps its wording.
+  assert.match(html,/<span class="mark" aria-hidden="true">✓<\/span>Yes, make this an issue<\/strong>/);assert.doesNotMatch(html,/Yes, build this/);assert.match(ticket,/✓<\/span>Yes, build this<\/strong>/);
+});
+
+test('a review may ask questions only, and then shows no empty group or bulk button',async()=>{
+  const question={id:'q1',title:'Which name should the weekly email have?',options:[{id:'a',label:'Weekly summary'},{id:'b',label:'Weekly activity'}],recommended:'b',reason:'It says what is in it.'};
+  const empty=await example('review');empty.views=[];assert.throws(()=>validate(empty),/^Error: views: a review needs at least one view or question/);
+  delete empty.views;assert.throws(()=>validate(empty),/^Error: views: expected an array/);
+  const only=await example('review');only.views=[];only.questions=[question];assert.equal(validate(only),only);
+  const html=await renderDocument(only,{baseDirectory:examples}),data=JSON.parse(html.match(/id="document-data">([\s\S]*?)<\/script>/)[1]).preview;
+  assert.deepEqual(data.views,[]);assert.doesNotMatch(html,/id="ok-remaining"|Your decisions|data-view=/);assert.match(html,/id="decision-primary"[^>]*>Finish review</);
+  const informational=await example('review');informational.views=informational.views.filter(v=>v.informational);assert.doesNotMatch(await renderDocument(informational,{baseDirectory:examples}),/id="ok-remaining"/);
+  assert.match(await renderDocument(await example('review'),{baseDirectory:examples}),/<button id="ok-remaining" type="button">Yes to all remaining views<\/button>/);
+  const runtime=await readFile(fileURLToPath(new URL('../assets/preview.js',import.meta.url)),'utf8');assert.match(runtime,/bulk\?\.addEventListener/,'the page works without the bulk button');
+});
+
+test('the reader sees titles and option labels, not question or view IDs',async()=>{
+  for(const name of ['preview','review']){
+    const doc=await example(name),html=await renderDocument(doc,{baseDirectory:examples});
+    const text=html.slice(html.indexOf('<body')).replace(/<script[\s\S]*?<\/script>/g,' ').replace(/<[^>]*>/g,' ');
+    for(const {id} of [...(doc.questions??[]),...doc.views])assert.doesNotMatch(text,new RegExp('\\b'+id+'\\b'),`${name}: ${id} is not shown`);
+  }
+  const html=await renderDocument(await preview(),{baseDirectory:examples});
+  assert.match(html,/<p class="eyebrow">Question 1 of 1<\/p>/);assert.match(html,/<legend>Your choice: Should a pause end by itself\?<\/legend>/);assert.match(html,/<legend>Your answer: Notification settings<\/legend>/);
+  assert.match(html,/<strong>The agent recommends: Ends on a date the person picks<\/strong>/);assert.match(html,/Only if you choose “Ends on a date the person picks” for “Should a pause end by itself\?”/);
+  assert.match(html,/<legend>Options to view: Should a pause end by itself\?<\/legend>/);assert.match(html,/for="view-0-note">Note on “Notification settings”/);
+  assert.match(html,/<a href="#q1" data-dot="q1" aria-label="1\. Should a pause end by itself\?">1<\/a>/,'the answer bar numbers its links');
+  // The runtime names items by title in what the page shows; IDs stay in the summary and the data.
+  const runtime=await readFile(fileURLToPath(new URL('../assets/preview.js',import.meta.url)),'utf8'),page=runtime.slice(runtime.indexOf('function reconcile'),runtime.indexOf('// One response shape'));
+  assert.doesNotMatch(page,/\$\{(?:q\.id|v\.id|id|c|value|chosen|seen)\}|(?:q|v)\.id\+'/);
+});
+
+test('Behind this folds only when it holds more than where now came from',async()=>{
+  const doc=await preview(),html=await renderDocument(doc,{baseDirectory:examples}),card=id=>html.slice(html.indexOf(`id="${id}"`),html.indexOf('</section>',html.indexOf(`id="${id}"`)));
+  assert.match(card('a1'),/<p class="view-basis">Now is from inference\.<\/p>/);assert.doesNotMatch(card('a1'),/view-behind/);
+  for(const id of ['s1','d1','c1'])assert.match(card(id),/<details class="fold view-behind"><summary>Behind this<\/summary><div class="fold-body"><p>Now is from /,id);
+  const review=await renderDocument(await example('review'),{baseDirectory:examples});assert.doesNotMatch(review,/class="fold view-behind"/);assert.match(review,/<p class="view-basis">Now is from a screenshot\.<\/p>/);
+});
+
+test('a checked finding says what it was checked against',async()=>{
+  const doc=await preview();assert.match(await renderDocument(doc,{baseDirectory:examples}),/<p class="finding-basis" data-basis="checked">Checked against the scheduled jobs in the code<\/p>.*<p class="finding-basis" data-basis="inferred">Inferred, not checked<\/p>/s);
+  delete doc.findings[0].against;assert.match(await renderDocument(doc,{baseDirectory:examples}),/data-basis="checked">Checked against the code</);
+});
+
+test('the copied summary leads with identity, lists answers by section and ends with the closing lines',async()=>{
+  // The summary function runs on its own with the page's helpers stubbed.
+  const runtime=await readFile(fileURLToPath(new URL('../assets/preview.js',import.meta.url)),'utf8');assert.doesNotMatch(runtime,/info\.identity/);
+  const source=runtime.slice(runtime.indexOf('function summary(result){'),runtime.indexOf('async function act'));
+  const make=(preview,questions,responding)=>new Function('preview','info','questions','responding','labels','decisions','withOptions','optionLabel',source+'return summary;')(preview,{title:'Pause email'},questions,responding,{ok:'Yes',change:'Change'},{approve:'Approve','send-back':'Send back',reviewed:'Finish review'},o=>Object.keys(o).length?' with '+Object.entries(o).map(([q,x])=>`${q} = ${x}`).join(', '):'',(q,id)=>`${id} · label`);
+  const ticket={repository:'example/app',number:12,version:2},q={id:'q1',title:'End by itself?'},v={id:'s1',title:'Settings'},u={id:'s2',title:'Other'};
+  const lines=text=>text.replace(/Generated: .*/,'Generated: X').split('\n');
+  assert.deepEqual(lines(make({review:false,ticket},[q],[v,u])({decision:'send-back',note:'Soon',views:{s1:{response:'change',note:'Smaller'}},questions:{q1:{choice:'1b'}}})),
+    ['Preview response · example/app #12 · preview version 2','Pause email','','Questions','q1 — End by itself?: 1b · label','','Views','s1 — Settings: Change','  Note: Smaller','s2 — Other: (no response)','','Overall note: Soon','Decision: Send back','Generated: X']);
+  assert.deepEqual(lines(make({review:true,ticket},[q],[])({decision:'reviewed',note:'',views:{},questions:{q1:{choice:'1b'}}})),
+    ['Review response · example/app #12 · preview version 2','Pause email','','Questions','q1 — End by itself?: 1b · label','','Generated: X']);
 });
 
 test('the symptom check allows quoted output and plain language',()=>{
