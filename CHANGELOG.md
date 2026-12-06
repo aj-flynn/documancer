@@ -2,6 +2,27 @@
 
 All four editions (Codex, OpenCode, Cursor, Claude Code) share one version number.
 
+## 1.10.0 (2026-12-06)
+
+`schemaVersion` stays 2 and existing documents need no change; render them again to get the new wording and tables. Everything below is optional or relaxes a rule.
+
+### Changed
+
+- **The page no longer shows question or view IDs.** Card headings, option switches, recommendations, the decision block and the sidebar name questions and views by their titles and options by their labels. IDs stay in the response and the copied summary.
+- **In a review, Yes reads "Yes, make this an issue".** A ticket preview keeps "Yes, build this". The stored value is still `ok`.
+- **Behind this is one line when it holds one thing.** When it would hold only how "now" was obtained, the card shows that as a plain line instead of a fold.
+- **The copied summary leads with the answers.** It starts with one line identifying the preview, then the answers (Questions, then Views), then the overall note if there is one, the decision (not in a review) and a Generated line. It still ends with "Response data" and the same JSON.
+- **Content rules** in `references/preview.md`: the lead and overview say what is being decided, not how the page works; every issue number, decision record, slice, phase or package name is explained where it first appears or left out; options that look the same say what differs between them; a decision about how text looks is shown in a prototype or image, not described in plain strings; and a review that only asks for choices uses questions and no views.
+
+### Added
+
+- **`against` on a finding**: what a `checked` finding was checked against, shown as "Checked against <against>". Without it the label stays "Checked against the code". It is rejected with `basis` `inferred`.
+- **A review may have no views** when it has at least one question. The decision block then has no Yes to all remaining views, and the summary has no Views part. Finish review works as before. A ticket preview still needs at least one view.
+
+### Fixed
+
+- **Table cells no longer collapse to one character wide** in a preview. Each cell is at least as wide as its longest word, and a table that does not fit scrolls sideways.
+
 ## 1.9.0 (2026-11-27)
 
 `schemaVersion` stays 2 and existing documents need no change. Everything below is optional or relaxes a rule.

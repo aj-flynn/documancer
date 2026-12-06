@@ -162,7 +162,9 @@ summary{min-height:44px;padding:10px 16px;font-size:16px;cursor:pointer}
 .fold-body{padding:0 16px 14px}
 .fold-body>:first-child{margin-top:0}
 .table-wrap{margin-top:16px;overflow-x:auto}
-table{width:100%;border-collapse:collapse;font-size:15px;text-align:left}
+/* The article breaks long strings anywhere. In a table that would let a cell shrink to one letter wide, so a cell keeps its longest word and the wrapper scrolls instead. */
+table{width:100%;border-collapse:collapse;font-size:15px;text-align:left;overflow-wrap:break-word}
+table code{overflow-wrap:break-word}
 caption{margin-bottom:10px;color:var(--muted);text-align:left}
 th,td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
 th:first-child,td:first-child{padding-left:0}
@@ -344,6 +346,7 @@ legend{margin-bottom:10px;padding:0;font-size:19px;font-weight:600}
 .contract-pair{display:grid;gap:0 20px}
 .contract-pair>div{min-width:0}
 .view-behind summary{color:var(--muted)}
+.article .view-basis{margin-top:14px;font-size:14px;color:var(--muted)}
 .work-list{margin:16px 0 0;padding-left:24px}
 .work-list li{margin:12px 0;padding-left:4px}
 .article .work-list p{margin-top:2px;color:var(--muted)}
@@ -623,7 +626,9 @@ legend{margin-bottom:10px;padding:0;font-size:19px;font-weight:600}
   .change-state,.impact-strip div{border:1px solid var(--line);box-shadow:none}
   .change-next{border-left:4px solid var(--hold)}
   .answers label:has(:checked){border:2px solid var(--ink)}
+  /* Paper cannot scroll, so a table that is too wide breaks words again rather than being cut off. */
   .table-wrap{overflow:visible}
+  table,table code{overflow-wrap:anywhere}
   thead th{border-bottom:2px solid var(--ink);font-weight:600;color:var(--ink)}
   .row-changed th:first-child{padding-left:10px;border-left:4px solid var(--hold);box-shadow:none}
   .code-example{border-color:var(--line);background:var(--tint);color:var(--ink)}

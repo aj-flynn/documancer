@@ -65,7 +65,8 @@
     {
       "title": "The weekly summary is sent by a different job",
       "text": "The request names one place where email is sent. The weekly summary is sent by a separate scheduled job, so a pause that only covered the first place would still send the summary.",
-      "basis": "checked"
+      "basis": "checked",
+      "against": "the scheduled jobs in the code"
     },
     {
       "title": "Paused email is probably not wanted later",

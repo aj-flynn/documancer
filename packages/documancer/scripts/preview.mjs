@@ -17,6 +17,7 @@ const kindFields = {screen:['now','proposed'], examples:['columns','rows'], data
 const bases = {screenshot:'a screenshot', generated:'generated output', read:'reading the code', inferred:'inference'};
 const impactLabels = {storedData:'Changes stored data', access:'Changes who can do what', retainedHistory:'Affects retained history', qaReset:'Needs a QA reset', reversible:'Can be reversed'};
 // The answers to a view: the stored value, its mark, the button text and the hint under it.
+// In a review, Yes files an issue rather than building straight away.
 const answers = [['ok','✓','Yes, build this','No note needed'],['change','Δ','Change it','Say what to change'],['question','?','Ask first','The agent answers you'],['drop','✕','Drop it','Leave this out'],['later','…','Later','Park it for now']];
 const tableChanges = ['added','removed','changed','unchanged'];
 const itemID = /^[A-Za-z][A-Za-z0-9-]*$/, optionID = /^[A-Za-z0-9][A-Za-z0-9-]*$/;
@@ -72,7 +73,7 @@ export function validatePreview(doc, t) {
   if (named) fail('problem.symptom', `"${named}" looks like a file path or code name; describe the symptom in user terms, or put text the product prints in backticks`);
   blocks(doc.problem.evidence, 'problem.evidence');
 
-  if (doc.findings !== undefined) list(doc.findings, 'findings').forEach((f, i) => { const p = `findings[${i}]`; object(f, ['title','text','basis'], p); string(f.title, p+'.title'); string(f.text, p+'.text'); oneOf(f.basis, ['checked','inferred'], p+'.basis'); });
+  if (doc.findings !== undefined) list(doc.findings, 'findings').forEach((f, i) => { const p = `findings[${i}]`; object(f, ['title','text','basis','against'], p); string(f.title, p+'.title'); string(f.text, p+'.text'); oneOf(f.basis, ['checked','inferred'], p+'.basis'); if (f.against !== undefined) { string(f.against, p+'.against'); if (f.basis !== 'checked') fail(p+'.against', 'only used with basis checked: say what was checked'); } });
 
   // A review has no single change to size up, so its impact is optional.
   if (!review || doc.impact !== undefined) object(doc.impact, Object.keys(impactLabels), 'impact');
@@ -93,7 +94,9 @@ export function validatePreview(doc, t) {
     string(q.reason, p+'.reason'); discussion(q.discussion, p+'.discussion');
   });
 
-  array(doc.views, 'views');
+  // A review may ask questions only. Anything else shows at least one view.
+  list(doc.views, 'views');
+  if (!doc.views.length && !(review && questions.length)) fail('views', review ? 'a review needs at least one view or question' : 'expected at least one view');
   doc.views.forEach((v, i) => {
     const p = `views[${i}]`;
     if (!v || typeof v !== 'object' || Array.isArray(v)) fail(p, 'expected an object');
@@ -247,28 +250,29 @@ export function previewState(state) {
 // Each part is one card: the renderer adds the icon, the heading and the sidebar entry.
 export function previewHTML(doc, t) {
   const questions = doc.questions ?? [], carried = carriedResponses(doc, t.state);
-  const label = (id, title) => `<span class="test-id">${escape(id)}</span> ${escape(title)}`;
   const inlineCode = text => escape(text).replace(/`([^`]+)`/g, '<code>$1</code>');
   const mark = text => `<em class="change-mark">${escape(text)}</em>`;
   const table = (caption, head, rows) => `<div class="table-wrap" tabindex="0" role="region" aria-label="${escape(caption)}"><table><caption>${escape(caption)}</caption><thead><tr>${head.map(h => `<th scope="col">${escape(h)}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
   const fold = (title, body, cls = '') => `<details class="fold${cls}"><summary>${title}</summary><div class="fold-body">${body}</div></details>`;
   const discussion = items => items?.length ? `<div class="discussion"><h3>Earlier discussion</h3>${items.map(d => `<p class="said"><strong>${d.from === 'founder' ? 'Founder' : 'Agent'}:</strong> ${escape(d.text)}</p>`).join('')}</div>` : '';
   const carriedNote = '<p class="carried">Carried over from your response to an earlier version. Change it if it no longer holds.</p>';
-  const whenText = when => { const [q, o] = when.split('='); return `Only with ${q} = ${o}`; };
-  const review = doc.ticket.kind === 'review';
+  // The reader sees titles and option labels; question and view IDs stay in attributes, anchors and the response.
+  const optionOf = (q, id) => q.options.find(o => o.id === id);
+  const whenText = when => { const [qid, oid] = when.split('='), q = questions.find(x => x.id === qid); return `Only if you choose “${optionOf(q, oid).label}” for “${q.title}”`; };
+  const review = doc.ticket.kind === 'review', yes = review ? 'Yes, make this an issue' : 'Yes, build this';
   const parts = [], data = {review, ticket: {repository: doc.ticket.repository, number: doc.ticket.number, version: doc.ticket.version}, submitUrl: t.state?.submitUrl ?? null, questions: [], views: []};
 
   parts.push({group: 'Background', id: 'problem', title: 'The problem', icon: 'problem', tone: 'hold', eyebrow: review ? 'Why this review exists' : 'Why this ticket exists', body: `<p class="problem-symptom">${inlineCode(doc.problem.symptom)}</p>${t.blocks(doc.problem.evidence)}<p><strong>Why it matters.</strong> ${escape(doc.problem.impact)}</p>${fold('Where this came from', `<p><span class="origin">${doc.ticket.origin === 'agent' ? 'Raised by an agent' : 'Raised by the founder'}</span> ${escape(doc.problem.source)}</p>`)}`});
-  if (doc.findings?.length) parts.push({group: 'Background', id: 'findings', title: 'What the request missed', icon: 'findings', tone: 'hold', eyebrow: 'Read before you decide', body: doc.findings.map(f => `<div class="note note-warning finding" role="note">${t.icons.warning}<div><h3>${escape(f.title)}</h3><p>${escape(f.text)}</p><p class="finding-basis" data-basis="${f.basis}">${f.basis === 'checked' ? 'Checked against the code' : 'Inferred, not checked'}</p></div></div>`).join('')});
+  if (doc.findings?.length) parts.push({group: 'Background', id: 'findings', title: 'What the request missed', icon: 'findings', tone: 'hold', eyebrow: 'Read before you decide', body: doc.findings.map(f => `<div class="note note-warning finding" role="note">${t.icons.warning}<div><h3>${escape(f.title)}</h3><p>${escape(f.text)}</p><p class="finding-basis" data-basis="${f.basis}">${f.basis === 'checked' ? `Checked against ${escape(f.against ?? 'the code')}` : 'Inferred, not checked'}</p></div></div>`).join('')});
   if (doc.impact) parts.push({group: 'Background', id: 'impact', title: 'Impact', icon: 'impact', tone: 'hold', eyebrow: 'At a glance', body: `<dl class="impact-strip">${Object.entries(impactLabels).map(([key, text]) => { const {answer, note} = doc.impact[key]; const alert = answer === 'unknown' || (key === 'reversible' ? answer === 'no' : answer === 'yes'); return `<div class="${alert ? 'impact-alert' : 'impact-calm'}"><dt>${text}</dt><dd><strong>${capital(answer)}</strong>${note ? ` <span>${escape(note)}</span>` : ''}</dd></div>`; }).join('')}</dl>`});
 
   questions.forEach((q, i) => {
     const prior = carried.questions[q.id];
     const option = (o, extra = '') => `<label class="choice answer-pick"><input class="sr-only" type="radio" name="question-${i}-choice" value="${escape(o.id)}"${prior?.choice === o.id ? ' checked' : ''}><strong><span class="mark" aria-hidden="true">${o.id === 'none' ? '–' : escape(o.id)}</span><span class="sr-only">${o.id === 'none' ? '' : escape(o.id) + ': '}</span>${escape(o.label)}${extra}</strong>${o.detail ? `<small>${escape(o.detail)}</small>` : ''}</label>`;
     data.questions.push({id: q.id, title: q.title, options: q.options.map(o => ({id: o.id, label: o.label}))});
-    parts.push({group: questions.length === 1 ? 'Your choice' : 'Your choices', id: q.id, title: q.title, icon: 'question', tone: 'info', eyebrow: `Question ${i + 1} of ${questions.length} · ${q.id}`, dot: true, cls: ' question', attrs: ` data-question="${escape(q.id)}"`,
-      body: `${q.blocks?.length ? t.blocks(q.blocks) : ''}${t.note('tip', `The agent recommends ${q.recommended}`, q.reason)}${discussion(q.discussion)}`,
-      foot: `${prior ? carriedNote : ''}<fieldset class="answer"><legend>Your choice for ${escape(q.id)}</legend><div class="answers choice-options">${q.options.map(o => option(o, o.id === q.recommended ? ' <em class="recommended">Recommended</em>' : '')).join('')}${option({id: 'none', label: 'None of these', detail: 'Say what you want instead in the note.'})}</div></fieldset><label class="notes-label" for="question-${i}-note">Note for ${escape(q.id)} <span class="note-rule">Required for None of these.</span></label><textarea id="question-${i}-note" rows="3" placeholder="Anything the agent should know about this choice.">${escape(prior?.note ?? '')}</textarea><p class="response-problem" role="status"></p><p class="print-result"></p><pre class="print-notes"></pre>`});
+    parts.push({group: questions.length === 1 ? 'Your choice' : 'Your choices', id: q.id, title: q.title, icon: 'question', tone: 'info', eyebrow: `Question ${i + 1} of ${questions.length}`, dot: true, cls: ' question', attrs: ` data-question="${escape(q.id)}"`,
+      body: `${q.blocks?.length ? t.blocks(q.blocks) : ''}${t.note('tip', `The agent recommends: ${optionOf(q, q.recommended).label}`, q.reason)}${discussion(q.discussion)}`,
+      foot: `${prior ? carriedNote : ''}<fieldset class="answer"><legend>Your choice: ${escape(q.title)}</legend><div class="answers choice-options">${q.options.map(o => option(o, o.id === q.recommended ? ' <em class="recommended">Recommended</em>' : '')).join('')}${option({id: 'none', label: 'None of these', detail: 'Say what you want instead in the note.'})}</div></fieldset><label class="notes-label" for="question-${i}-note">Note on “${escape(q.title)}” <span class="note-rule">Required for None of these.</span></label><textarea id="question-${i}-note" rows="3" placeholder="Anything the agent should know about this choice.">${escape(prior?.note ?? '')}</textarea><p class="response-problem" role="status"></p><p class="print-result"></p><pre class="print-notes"></pre>`});
   });
 
   const figure = (title, source) => `<div class="screen-side"><h3>${title}</h3>${t.image(source.image, source.alt)}</div>`;
@@ -286,7 +290,7 @@ export function previewHTML(doc, t) {
       if (v.proposed?.prototype) {
         const html = t.files.get(v.proposed.prototype).text; varies = variesBy(v, html, questions);
         const defaults = Object.fromEntries(varies.map(q => [q.id, carried.questions[q.id] && carried.questions[q.id].choice !== 'none' ? carried.questions[q.id].choice : q.recommended]));
-        const switches = varies.map((q, j) => `<fieldset class="proto-switch" data-switch="${escape(q.id)}"><legend>Viewing ${label(q.id, q.title)}</legend><div class="result-options">${q.options.map(o => `<label><input type="radio" name="view-${i}-viewing-${j}" value="${escape(o.id)}"${defaults[q.id] === o.id ? ' checked' : ''}> ${escape(o.id)}<span class="option-name"> · ${escape(o.label)}</span></label>`).join('')}<button type="button" class="proto-choose">Choose this option</button></div><p class="proto-chosen" role="status">Viewing an option does not choose it.</p></fieldset>`).join('');
+        const switches = varies.map((q, j) => `<fieldset class="proto-switch" data-switch="${escape(q.id)}"><legend>Options to view: ${escape(q.title)}</legend><div class="result-options">${q.options.map(o => `<label><input type="radio" name="view-${i}-viewing-${j}" value="${escape(o.id)}"${defaults[q.id] === o.id ? ' checked' : ''}> ${escape(o.id)}<span class="option-name"> · ${escape(o.label)}</span></label>`).join('')}<button type="button" class="proto-choose">Choose this option</button></div><p class="proto-chosen" role="status">Viewing an option does not choose it.</p></fieldset>`).join('');
         pair += `<div class="screen-side"><h3>Proposed</h3><dialog class="proto" open aria-label="Prototype: ${escape(v.title)}"><div class="proto-bar"><div class="proto-title"><span><strong>Prototype</strong> <span class="proto-hint">Not the real app. Links and buttons inside it go nowhere.</span></span><button type="button" class="proto-expand" aria-expanded="false" hidden>Expand</button></div><div class="proto-controls" hidden>${switches}<div class="proto-jumps" role="group" aria-label="Jump to a change"><span class="proto-count"></span>${changes.map(c => `<button type="button" data-jump="${escape(c.id)}">${escape(c.label)}</button>`).join('')}</div></div></div><iframe class="proto-frame" title="Prototype: ${escape(v.title)}" sandbox="allow-scripts" srcdoc="${escape(frameDocument(html, {changes: changes.map(c => ({id: c.id, when: c.when ?? null})), options: defaults}, t))}"></iframe></dialog></div>`;
       }
       body += `<div class="screen-pair">${pair}</div>`;
@@ -306,21 +310,24 @@ export function previewHTML(doc, t) {
     if (v.notes?.length) body += t.blocks(v.notes);
     if (v.unchanged?.length) body += fold(`Stays the same · ${v.unchanged.length}`, `<ul class="prose-list">${v.unchanged.map(x => `<li>${escape(x)}</li>`).join('')}</ul>`);
     if (v.files?.length) behind += `<p>Files behind this view:</p><ul class="prose-list view-files">${v.files.map(f => `<li><code>${escape(f)}</code></li>`).join('')}</ul>`;
-    body += fold('Behind this', behind, ' view-behind') + discussion(v.discussion);
-    const foot = v.informational ? '' : `${prior ? carriedNote : ''}<fieldset class="answer"><legend>Your answer for ${escape(v.id)}</legend><div class="answers">${answers.map(([value, sign, text, hint]) => `<label class="answer-${value}"><input class="sr-only" type="radio" name="view-${i}-response" value="${value}"${prior?.response === value ? ' checked' : ''}><strong><span class="mark" aria-hidden="true">${sign}</span>${text}</strong><small>${hint}</small></label>`).join('')}</div></fieldset><label class="notes-label" for="view-${i}-note">Note for ${escape(v.id)} <span class="note-rule">Required for every answer except Yes.</span></label><textarea id="view-${i}-note" rows="3" placeholder="What should change, what is your question, or why drop or defer it?">${escape(prior?.note ?? '')}</textarea><p class="response-problem" role="status"></p><p class="print-result"></p><pre class="print-notes"></pre>`;
+    // A fold that would hold only where "now" came from is one plain line instead.
+    const basisOnly = !v.files?.length && !['data','contract'].includes(v.kind);
+    body += (basisOnly ? `<p class="view-basis">Now is from ${bases[v.basis]}.</p>` : fold('Behind this', behind, ' view-behind')) + discussion(v.discussion);
+    const foot = v.informational ? '' : `${prior ? carriedNote : ''}<fieldset class="answer"><legend>Your answer: ${escape(v.title)}</legend><div class="answers">${answers.map(([value, sign, text, hint]) => `<label class="answer-${value}"><input class="sr-only" type="radio" name="view-${i}-response" value="${value}"${prior?.response === value ? ' checked' : ''}><strong><span class="mark" aria-hidden="true">${sign}</span>${value === 'ok' ? yes : text}</strong><small>${hint}</small></label>`).join('')}</div></fieldset><label class="notes-label" for="view-${i}-note">Note on “${escape(v.title)}” <span class="note-rule">Required for every answer except Yes.</span></label><textarea id="view-${i}-note" rows="3" placeholder="What should change, what is your question, or why drop or defer it?">${escape(prior?.note ?? '')}</textarea><p class="response-problem" role="status"></p><p class="print-result"></p><pre class="print-notes"></pre>`;
     data.views.push({id: v.id, title: v.title, informational: v.informational === true, varies: varies.map(q => q.id), ok: prior?.response === 'ok' ? {options: prior.options, bulk: prior.bulk} : null});
     parts.push({group: 'Your decisions', id: v.id, title: v.title, cls: ' view', attrs: ` data-view="${escape(v.id)}"`, body, foot,
-      ...(v.informational ? {icon: 'info', tone: 'muted', eyebrow: 'For information · no decision needed'} : {icon: v.kind, tone: 'ok', eyebrow: `${kinds[v.kind]} · ${v.id}`, flag: flags[v.kind], ask: v.ask, askLabel: 'You are deciding', dot: true})});
+      ...(v.informational ? {icon: 'info', tone: 'muted', eyebrow: 'For information · no decision needed'} : {icon: v.kind, tone: 'ok', eyebrow: kinds[v.kind], flag: flags[v.kind], ask: v.ask, askLabel: 'You are deciding', dot: true})});
   });
 
   if (doc.work?.length) parts.push({group: 'Finish', id: 'work', title: 'Work that will be created', icon: 'work', tone: 'hold', eyebrow: 'If you approve', body: `<p>If you approve, the work is split into these tickets.</p><ol class="work-list">${doc.work.map(w => `<li><strong>${escape(w.title)}</strong><span class="work-size">${capital(w.size)}</span><p>${escape(w.outcome)}</p></li>`).join('')}</ol>`});
   const sends = data.submitUrl ? `sends your response to ticket #${doc.ticket.number}` : 'writes a summary of your response and copies it, ready to paste into the ticket';
   // A review is finished, not approved: each view's answer is the decision, and there is no ticket to reject.
   const actions = review ? `<div class="decision-actions"><button class="primary-button" id="decision-primary" type="button" aria-describedby="decision-counts">Finish review</button></div><p id="summary-state" role="status">Finish review ${sends}. Nothing is sent until you choose it.</p>` : `<div class="decision-actions"><button class="primary-button" id="decision-primary" type="button" aria-describedby="decision-counts">Approve</button><button id="decision-reject" type="button">Reject ticket</button></div><p id="summary-state" role="status">Approve, Send back or Reject ticket ${sends}. Nothing is sent until you choose one.</p>`;
-  parts.push({group: 'Finish', id: 'decision', title: 'Your decision', icon: 'decision', tone: 'plain', eyebrow: 'Last step', cls: ' card-final', body: `<p id="decision-counts" aria-live="polite"></p><ul id="decision-open" class="prose-list"></ul><button id="ok-remaining" type="button">Yes to all remaining views</button><label class="notes-label" for="decision-note">Overall note <span class="note-rule">${review ? 'Optional.' : 'Required to reject the ticket.'}</span></label><textarea id="decision-note" rows="3" placeholder="${review ? 'Anything that applies to the whole review.' : 'Anything that applies to the whole ticket.'}"></textarea>${actions}${t.note('remember', 'If nothing is done', doc.leaveAsIs)}<label class="notes-label" for="summary-text">Response summary</label><textarea id="summary-text" rows="12" readonly placeholder="Your response will appear here."></textarea><pre id="print-summary"></pre>`});
+  parts.push({group: 'Finish', id: 'decision', title: 'Your decision', icon: 'decision', tone: 'plain', eyebrow: 'Last step', cls: ' card-final', body: `<p id="decision-counts" aria-live="polite"></p><ul id="decision-open" class="prose-list"></ul>${data.views.some(v => !v.informational) ? '<button id="ok-remaining" type="button">Yes to all remaining views</button>' : ''}<label class="notes-label" for="decision-note">Overall note <span class="note-rule">${review ? 'Optional.' : 'Required to reject the ticket.'}</span></label><textarea id="decision-note" rows="3" placeholder="${review ? 'Anything that applies to the whole review.' : 'Anything that applies to the whole ticket.'}"></textarea>${actions}${t.note('remember', 'If nothing is done', doc.leaveAsIs)}<label class="notes-label" for="summary-text">Response summary</label><textarea id="summary-text" rows="12" readonly placeholder="Your response will appear here."></textarea><pre id="print-summary"></pre>`});
 
-  const row = (id, title, status) => `<li><a href="#${escape(id)}">${label(id, title)}</a><span class="test-status" data-item="${escape(id)}">${status}</span></li>`;
+  const row = (id, title, status) => `<li><a href="#${escape(id)}">${escape(title)}</a><span class="test-status" data-item="${escape(id)}">${status}</span></li>`;
   const index = `<ul class="test-index" aria-label="Responses in this preview">${questions.map(q => row(q.id, q.title, 'No choice')).join('')}${doc.views.map(v => row(v.id, v.title, v.informational ? 'For information' : 'No response')).join('')}</ul><p class="test-progress"></p>`;
   const identity = [['Ticket', `${doc.ticket.repository} #${doc.ticket.number}`], ['Preview version', String(doc.ticket.version)], ['Built at', `${doc.ticket.builtAt.commit.slice(0, 12)} (${doc.ticket.builtAt.date})`]];
-  return {parts, index, data, identity, answering: [...questions.map(q => q.id), ...doc.views.filter(v => !v.informational).map(v => v.id)]};
+  // The answer bar numbers its links; the title is their accessible name.
+  return {parts, index, data, identity, answering: [...questions, ...doc.views.filter(v => !v.informational)].map((x, n) => ({id: x.id, mark: String(n + 1), title: x.title}))};
 }
